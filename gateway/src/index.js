@@ -1,15 +1,30 @@
 const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const config = require('./config');
+const { requestId, accessLog } = require('./middleware');
+const { proxyTo } = require('./proxy');
 
 const app = express();
-app.use(express.json());
-const PORT = Number(process.env.PORT || 8080);
+app.disable('x-powered-by');
+app.use(helmet());
+app.use(cors());
+app.use(requestId);
+app.use(accessLog);
+app.use(express.json({ limit: '100kb' }));
 
+// Liveness: the gateway process is alive (used by Docker HEALTHCHECK in Level 5)
 app.get('/healthz', (req, res) => res.json({ status: 'UP' }));
 
-// TODO Level 3: config.js (route table), middleware.js (X-Request-Id + JSON access log),
-//               proxy.js (reverse proxy to PRODUCT_SERVICE_URL, CART_SERVICE_URL, ORDER_SERVICE_URL)
-// TODO Level 4: POST /auth/login (JWT), authorize middleware, rate limit, aggregated GET /health
+// ---------- Routing (Level 3: no authentication yet) ----------
+for (const route of config.routes) {
+  app.use(route.prefix, proxyTo(route));
+}
 
 app.use((req, res) => res.status(404).json({ error: 'ROUTE_NOT_FOUND' }));
+app.use((err, req, res, next) => {
+  const status = err.status || 500;
+  res.status(status).json({ error: status < 500 ? 'BAD_REQUEST' : 'INTERNAL_ERROR' });
+});
 
-app.listen(PORT, () => console.log(`api-gateway listening on :${PORT}`));
+app.listen(config.port, () => console.log(`api-gateway listening on :${config.port}`));
