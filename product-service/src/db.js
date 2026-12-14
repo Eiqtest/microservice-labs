@@ -25,8 +25,39 @@ async function waitForDb(retries = 30) {
 }
 
 async function migrate() {
-  // TODO (Level 1/2): CREATE TABLE IF NOT EXISTS ... for this service
-  // See the table definitions in the lab guide
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS products (
+      id          INT AUTO_INCREMENT PRIMARY KEY,
+      name        VARCHAR(150) NOT NULL,
+      description TEXT,
+      price       DECIMAL(10,2) NOT NULL CHECK (price >= 0),
+      stock       INT NOT NULL DEFAULT 0 CHECK (stock >= 0),
+      created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )`);
+
+  // Level 5: one stock reservation per order, so reserve/release are idempotent
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS stock_reservations (
+      order_ref  VARCHAR(64) PRIMARY KEY,
+      items      TEXT NOT NULL,
+      status     ENUM('RESERVED','RELEASED') NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )`);
+
+  const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM products');
+  if (n === 0) {
+    await pool.query(
+      `INSERT INTO products (name, description, price, stock) VALUES
+       ('Mechanical Keyboard', 'Hot-swap, TH layout', 2490.00, 20),
+       ('Wireless Mouse', '2.4G + Bluetooth', 690.00, 50),
+       ('USB-C Hub 7-in-1', 'HDMI 4K, PD 100W', 1290.00, 15),
+       ('27" Monitor', 'IPS 2K 165Hz', 7990.00, 5),
+       ('Laptop Stand', 'Aluminium', 590.00, 30)`
+    );
+    console.log('[db] seeded 5 products');
+  }
 }
 
 module.exports = { pool, waitForDb, migrate };
