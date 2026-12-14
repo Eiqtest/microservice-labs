@@ -6,6 +6,7 @@ const pool = mysql.createPool({
   user: process.env.DB_USER || 'product_user',
   password: process.env.DB_PASSWORD || 'product_pass',
   database: process.env.DB_NAME || 'product_db',
+  allowPublicKeyRetrieval: true,
   connectionLimit: 10,
   decimalNumbers: true, // return DECIMAL columns as numbers, not strings
 });

@@ -6,6 +6,7 @@ const pool = mysql.createPool({
   user: process.env.DB_USER || 'order_user',
   password: process.env.DB_PASSWORD || 'order_pass',
   database: process.env.DB_NAME || 'order_db',
+  allowPublicKeyRetrieval: true,
   connectionLimit: 10,
   decimalNumbers: true,
 });
