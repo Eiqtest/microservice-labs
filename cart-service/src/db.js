@@ -22,9 +22,17 @@ async function waitForDb(retries = 30) {
   throw new Error('MySQL not reachable');
 }
 
+// Store only product_id + qty: name and price belong to Product Service (never copy them here)
+// Note: no FOREIGN KEY to products - that table lives in another service's database
 async function migrate() {
-  // TODO (Level 1/2): CREATE TABLE IF NOT EXISTS ... for this service
-  // See the table definitions in the lab guide
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cart_items (
+      user_id    VARCHAR(64) NOT NULL,
+      product_id INT NOT NULL,
+      qty        INT NOT NULL CHECK (qty > 0),
+      added_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, product_id)
+    )`);
 }
 
 module.exports = { pool, waitForDb, migrate };

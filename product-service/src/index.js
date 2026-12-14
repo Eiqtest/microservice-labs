@@ -89,6 +89,81 @@ app.delete('/products/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// ---------- Level 2/5: internal stock API (for Order Service only) ----------
+// reserve: deduct every item in one transaction; if any is short, roll back all
+// idempotent: calling again with the same orderRef never deducts twice
+app.post('/internal/stock/reserve', async (req, res, next) => {
+  const { orderRef, items } = req.body || {};
+  if (!orderRef || !Array.isArray(items) || !items.length) {
+    return next(httpError(400, 'VALIDATION_ERROR', { details: ['orderRef and items[] are required'] }));
+  }
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [existing] = await conn.query(
+      'SELECT status FROM stock_reservations WHERE order_ref = ? FOR UPDATE', [orderRef]
+    );
+    if (existing.length) {
+      await conn.commit();
+      return res.json({ orderRef, status: existing[0].status, replayed: true });
+    }
+    for (const it of items) {
+      // check + deduct in ONE statement: two buyers can never push stock below zero
+      const [r] = await conn.query(
+        'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+        [it.qty, it.productId, it.qty]
+      );
+      if (r.affectedRows === 0) {
+        await conn.rollback();
+        return res.status(409).json({ error: 'INSUFFICIENT_STOCK', productId: it.productId });
+      }
+    }
+    await conn.query(
+      'INSERT INTO stock_reservations (order_ref, items, status) VALUES (?, ?, ?)',
+      [orderRef, JSON.stringify(items), 'RESERVED']
+    );
+    await conn.commit();
+    res.status(201).json({ orderRef, status: 'RESERVED' });
+  } catch (err) {
+    await conn.rollback();
+    next(err);
+  } finally {
+    conn.release();
+  }
+});
+
+// release: return stock (the Saga's compensation) - also idempotent
+app.post('/internal/stock/release', async (req, res, next) => {
+  const { orderRef } = req.body || {};
+  if (!orderRef) return next(httpError(400, 'VALIDATION_ERROR', { details: ['orderRef is required'] }));
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query(
+      'SELECT items, status FROM stock_reservations WHERE order_ref = ? FOR UPDATE', [orderRef]
+    );
+    if (!rows.length) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'RESERVATION_NOT_FOUND' });
+    }
+    if (rows[0].status === 'RELEASED') {
+      await conn.commit();
+      return res.json({ orderRef, status: 'RELEASED', replayed: true });
+    }
+    for (const it of JSON.parse(rows[0].items)) {
+      await conn.query('UPDATE products SET stock = stock + ? WHERE id = ?', [it.qty, it.productId]);
+    }
+    await conn.query("UPDATE stock_reservations SET status = 'RELEASED' WHERE order_ref = ?", [orderRef]);
+    await conn.commit();
+    res.json({ orderRef, status: 'RELEASED' });
+  } catch (err) {
+    await conn.rollback();
+    next(err);
+  } finally {
+    conn.release();
+  }
+});
+
 // ---------- 404 + error handler (must be last) ----------
 app.use((req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
 app.use((err, req, res, next) => {

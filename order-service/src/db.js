@@ -24,8 +24,30 @@ async function waitForDb(retries = 30) {
 }
 
 async function migrate() {
-  // TODO (Level 1/2): CREATE TABLE IF NOT EXISTS ... for this service
-  // See the table definitions in the lab guide
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id              INT AUTO_INCREMENT PRIMARY KEY,
+      user_id         VARCHAR(64) NOT NULL,
+      status          ENUM('PENDING','CONFIRMED','FAILED','CANCELLED') NOT NULL DEFAULT 'PENDING',
+      total           DECIMAL(10,2) NOT NULL,
+      idempotency_key VARCHAR(100) NULL,
+      failure_reason  VARCHAR(100) NULL,
+      created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_user_idem (user_id, idempotency_key)
+    )`);
+
+  // snapshot of name and price at order time (product prices may change later; orders must not)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS order_items (
+      id         INT AUTO_INCREMENT PRIMARY KEY,
+      order_id   INT NOT NULL,
+      product_id INT NOT NULL,
+      name       VARCHAR(150) NOT NULL,
+      unit_price DECIMAL(10,2) NOT NULL,
+      qty        INT NOT NULL,
+      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+    )`);
 }
 
 module.exports = { pool, waitForDb, migrate };
