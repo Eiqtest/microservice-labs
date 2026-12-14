@@ -1,8 +1,7 @@
 const config = require('./config');
 
-// Forward only allow-listed headers.
-// TEMPORARY (Level 3): 'x-user-id' is passed through from the client. Level 4 removes it.
-const PASS_THROUGH = ['content-type', 'accept', 'idempotency-key', 'x-simulate-payment', 'x-user-id'];
+// Forward only allow-listed headers, so a client cannot forge X-User-Id
+const PASS_THROUGH = ['content-type', 'accept', 'idempotency-key', 'x-simulate-payment'];
 
 function proxyTo(route) {
   const base = config.services[route.service];

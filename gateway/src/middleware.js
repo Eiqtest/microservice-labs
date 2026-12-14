@@ -1,4 +1,6 @@
 const crypto = require('node:crypto');
+const jwt = require('jsonwebtoken');
+const config = require('./config');
 
 // 1) Request ID: follow one request across every service (simple distributed tracing)
 function requestId(req, res, next) {
@@ -20,4 +22,20 @@ function accessLog(req, res, next) {
   next();
 }
 
-module.exports = { requestId, accessLog };
+// 3) Authentication + authorization based on the route's access level
+function authorize(access) {
+  return (req, res, next) => {
+    if (access === 'public') return next();
+    const [scheme, token] = (req.header('authorization') || '').split(' ');
+    if (scheme !== 'Bearer' || !token) return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Missing Bearer token' });
+    try {
+      req.user = jwt.verify(token, config.jwtSecret);
+    } catch (err) {
+      return res.status(401).json({ error: 'UNAUTHORIZED', message: err.name === 'TokenExpiredError' ? 'Token expired' : 'Invalid token' });
+    }
+    if (access === 'admin' && req.user.role !== 'admin') return res.status(403).json({ error: 'FORBIDDEN' });
+    next();
+  };
+}
+
+module.exports = { requestId, accessLog, authorize };
